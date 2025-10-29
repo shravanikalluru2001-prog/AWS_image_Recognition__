@@ -1,0 +1,45 @@
+import { RekognitionClient, DetectLabelsCommand } from "@aws-sdk/client-rekognition";
+import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import { DynamoDBClient, PutItemCommand } from "@aws-sdk/client-dynamodb";
+
+
+const REGION = process.env.AWS_REGION || 'us-east-1';
+const rek = new RekognitionClient({ region: REGION });
+const s3 = new S3Client({ region: REGION });
+const ddb = new DynamoDBClient({ region: REGION });
+const TABLE = process.env.RESULTS_TABLE;
+
+
+export const handler = async (event) => {
+console.log('Event:', JSON.stringify(event));
+for (const record of event.Records || []) {
+try {
+const bucket = record.s3.bucket.name;
+const key = decodeURIComponent(record.s3.object.key.replace(/\+/g, ' '));
+
+
+// Rekognition can directly use S3 object reference
+const params = {
+Image: { S3Object: { Bucket: bucket, Name: key } },
+MaxLabels: 10,
+MinConfidence: 60
+};
+const cmd = new DetectLabelsCommand(params);
+const response = await rek.send(cmd);
+
+
+// Save to DynamoDB
+const item = {
+pk: { S: key },
+bucket: { S: bucket },
+labels: { S: JSON.stringify(response.Labels) },
+timestamp: { S: new Date().toISOString() }
+};
+await ddb.send(new PutItemCommand({ TableName: TABLE, Item: item }));
+console.log('Saved results for', key);
+} catch (err) {
+console.error('Record processing failed', err);
+}
+}
+return { statusCode: 200 };
+};

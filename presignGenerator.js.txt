@@ -1,0 +1,34 @@
+import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+
+const REGION = process.env.AWS_REGION || 'us-east-1';
+const s3 = new S3Client({ region: REGION });
+const BUCKET = process.env.UPLOAD_BUCKET; // set in SAM template
+
+
+export const handler = async (event) => {
+try {
+const params = event.queryStringParameters || {};
+const name = params.name || `upload-${Date.now()}.jpg`;
+const type = params.type || 'image/jpeg';
+const key = `uploads/${Date.now()}_${name}`;
+
+
+const putParams = { Bucket: BUCKET, Key: key, ContentType: type };
+const command = new PutObjectCommand(putParams);
+const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 60 });
+
+
+return {
+statusCode: 200,
+headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+body: JSON.stringify({ uploadUrl, key })
+};
+
+
+} catch (err) {
+console.error(err);
+return { statusCode: 500, body: JSON.stringify({ message: 'Error generating presigned url' }) };
+}
+};

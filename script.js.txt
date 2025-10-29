@@ -1,0 +1,63 @@
+const API_BASE = "REPLACE_WITH_API_BASE_URL"; // e.g. https://abcd1234.execute-api.us-east-1.amazonaws.com/prod
+
+
+statusEl.textContent = 'Requesting upload URL...';
+
+
+try {
+// 1) Ask server for presigned URL
+const res = await fetch(`${API_BASE}/presign?name=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type)}`);
+if (!res.ok) throw new Error('Failed to get presigned URL');
+const { uploadUrl, key } = await res.json();
+
+
+statusEl.textContent = 'Uploading image to S3...';
+
+
+// 2) Upload directly to S3 using PUT
+const uploadRes = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type } });
+if (!uploadRes.ok) throw new Error('S3 upload failed');
+
+
+statusEl.textContent = 'Upload complete. Waiting for analysis...';
+
+
+// Option A: Poll DynamoDB result via an API endpoint
+// Here we poll /result?key=OBJECT_KEY
+const poll = async (attempts = 0) => {
+const r = await fetch(`${API_BASE}/result?key=${encodeURIComponent(key)}`);
+if (r.status === 200) {
+const json = await r.json();
+showResults(json);
+} else if (attempts < 10) {
+// exponential backoff
+await new Promise(res => setTimeout(res, 1000 * Math.pow(2, attempts)));
+return poll(attempts + 1);
+} else {
+statusEl.textContent = 'Analysis not ready yet. Check the DynamoDB table or logs.';
+}
+};
+
+
+poll();
+
+
+} catch (err) {
+console.error(err);
+statusEl.textContent = 'Error: ' + err.message;
+}
+});
+
+
+function showResults(data) {
+statusEl.textContent = 'Analysis complete';
+resultsEl.innerHTML = '';
+if (!data || !data.labels) return resultsEl.textContent = 'No data';
+const ul = document.createElement('ul');
+data.labels.forEach(l => {
+const li = document.createElement('li');
+li.innerHTML = `<span class="label">${l.Name}</span> — ${(l.Confidence||0).toFixed(2)}%`;
+ul.appendChild(li);
+});
+resultsEl.appendChild(ul);
+}

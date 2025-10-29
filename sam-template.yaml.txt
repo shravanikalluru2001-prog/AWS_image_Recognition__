@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: '2010-09-09'
+FunctionName: presignGenerator
+Handler: presignGenerator.handler
+CodeUri: lambda/
+Environment:
+Variables:
+UPLOAD_BUCKET: !Ref UploadBucket
+Policies:
+- S3WritePolicy:
+BucketName: !Ref UploadBucket
+Events:
+PresignApi:
+Type: Api
+Properties:
+Path: /presign
+Method: get
+
+
+ResultQueryFunction:
+Type: AWS::Serverless::Function
+Properties:
+FunctionName: resultQuery
+Handler: resultQuery.handler
+CodeUri: lambda/
+Environment:
+Variables:
+RESULTS_TABLE: !Ref ResultsTable
+Policies:
+- AmazonDynamoDBReadOnlyAccess
+Events:
+QueryApi:
+Type: Api
+Properties:
+Path: /result
+Method: get
+
+
+RekognitionFunction:
+Type: AWS::Serverless::Function
+Properties:
+FunctionName: rekognitionHandler
+Handler: rekognitionHandler.handler
+CodeUri: lambda/
+Environment:
+Variables:
+RESULTS_TABLE: !Ref ResultsTable
+Policies:
+- Statement:
+- Effect: Allow
+Action:
+- rekognition:DetectLabels
+- s3:GetObject
+- dynamodb:PutItem
+Resource: '*'
+Events:
+S3UploadEvent:
+Type: S3
+Properties:
+Bucket: !Ref UploadBucket
+Events: s3:ObjectCreated:*
+Filter:
+S3Key:
+Rules:
+- Name: prefix
+Value: uploads/
+
+
+Outputs:
+ApiUrl:
+Description: "API Gateway URL (base)"
+Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod"
